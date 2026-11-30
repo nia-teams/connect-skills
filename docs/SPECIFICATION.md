@@ -391,25 +391,26 @@ The pair `(routineId, topicKey)` maps 1:1 to a Routine-owned GroupChat. The firs
 GroupChat using `title` when provided; later invocations append to that GroupChat.
 A topic key is routing data, not authorization or an idempotency key.
 
-`wake` is an optional top-level boolean. Omission defaults to `true`; a non-boolean
-value returns HTTP `400` (`invalid_external_request`). For an existing topic
-GroupChat, `wake: false` appends the message without waking the Agent or sending
-push notifications to people. The first invocation on a new topic creates the
-GroupChat and wakes the Agent regardless of `wake`. A later waking invocation on
-the same topic includes earlier messages in the Agent’s context.
+`wake` is an optional top-level field. The allowed values apply to both new and existing topics:
+
+- `true` (default when omitted): wakes the Agent. The Agent sees earlier messages on the same topic as context.
+- `"human"`: notifies human members without waking the Agent. It updates unread counts and chat list ordering, unarchives unmuted chats, and sends push notifications.
+- `false`: posts without waking the Agent or notifying human members. Existing chats receive the message without changes to unread counts or list ordering and without push notifications. New chats are created archived with zero unread and surface on a later `wake: "human"` or `wake: true` invocation.
+
+Any other `wake` value returns HTTP `400` (`invalid_external_request`).
 
 Return modes:
 
-- `{ "type": "wss" }`: secret-authenticated reply stream; default for secret callers.
+- `{ "type": "wss" }`: secret-authenticated reply stream.
 - `{ "type": "callback", "url": "https://nia-teams.com/example/callback" }`: HTTPS return delivery.
-- `{ "type": "none" }`: no external return delivery; default for OIDC callers.
+- `{ "type": "none" }`: no external return delivery.
 
 When a `nia-routine-source-v1` HTTP request omits `source.return`, the server defaults
 it to `{ "type": "none" }` for `Authorization: Bearer <oidcToken>` authentication and
-`{ "type": "wss" }` for Routine-secret authentication. For `wake: false`, the SDK
-and CLI send `{ "type": "none" }` and reject explicit `wss` and `callback` return modes,
-even on the first invocation of a new topic. Otherwise the SDK sends the authentication-based
-defaults explicitly. It omits `wake` unless the caller supplies it.
+`{ "type": "wss" }` for Routine-secret authentication. The SDK and CLI send these
+authentication-based defaults explicitly when `wake` is `true` or omitted. With
+`wake: "human"` or `wake: false`, they default to `{ "type": "none" }` and reject
+explicit `wss` and `callback` modes before sending. They omit `wake` unless supplied.
 If `wss` or `callback` is requested but the Routine has no configured `webhookSecret`,
 the server returns HTTP `403` with error code `no_secret`.
 

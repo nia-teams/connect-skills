@@ -77,7 +77,7 @@ test('CLI environment-only send never creates config directory; errors are nonze
   const help=await run(['--help']);assert.equal(help.code,0);assert.match(help.stdout,/rotate-secret/);assert.match(help.stdout,/\[--connect-mac\|--no-connect-mac\]/);
 });
 
-test('CLI send supports --no-wake and --wake without changing omitted wake', async t => {
+test('CLI send supports all wake flags without changing omitted wake', async t => {
   const calls = [];
   const server = http.createServer(async (req, res) => {
     const chunks = [];
@@ -90,28 +90,35 @@ test('CLI send supports --no-wake and --wake without changing omitted wake', asy
   const env = { NIA_ROUTINE_ID: 'routine1', NIA_ROUTINE_WEBHOOK_SECRET: 'whsec_fixture',
     NIA_TEAMS_URL: `http://127.0.0.1:${server.address().port}` };
   const send = ['send', '--topic-key', 'order:1042', '--message', 'Inventory update'];
-  for (const flags of [[], ['--no-wake'], ['--no-wake', '--return', 'none'], ['--wake']]) {
+  for (const flags of [[], ['--no-wake'], ['--no-wake', '--return', 'none'], ['--wake'], ['--wake-human'], ['--wake-human', '--return', 'none']]) {
     const result = await run([...send, ...flags], env);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout).accepted, true);
   }
   assert.ok(!Object.hasOwn(calls[0], 'wake'));
   assert.deepEqual(calls.map(body => [body.wake, body.source.return.type]), [
-    [undefined, 'wss'], [false, 'none'], [false, 'none'], [true, 'wss'],
+    [undefined, 'wss'], [false, 'none'], [false, 'none'], [true, 'wss'], ['human', 'none'], ['human', 'none'],
   ]);
+  const conflicts = [
+    ['--no-wake', '--wake'], ['--wake', '--wake-human'], ['--wake-human', '--no-wake'],
+    ['--wake', '--wake-human', '--no-wake'],
+  ];
   for (const [args, error] of [
-    [[...send, '--no-wake', '--wake'], /Choose either --wake or --no-wake/],
+    ...conflicts.map(flags => [[...send, ...flags], /Choose only one of --wake, --wake-human, or --no-wake/]),
     [[...send, '--no-wake', '--return', 'wss'], /wake: false requires return type none/],
     [[...send, '--no-wake', '--return', 'https://example.com/routine'], /wake: false requires return type none/],
+    [[...send, '--wake-human', '--return', 'wss'], /wake: "human" requires return type none/],
+    [[...send, '--wake-human', '--return', 'https://example.com/routine'], /wake: "human" requires return type none/],
     [['listen', '--no-wake'], /only accepted by send/],
+    [['listen', '--wake-human'], /only accepted by send/],
   ]) {
     const result = await run(args, env, '', 3000);
     assert.equal(result.code, 1);
     assert.match(result.stderr, error);
     assert.equal(result.stdout, '');
   }
-  assert.equal(calls.length, 4, 'conflicting flags never send');
-  assert.match((await run(['--help'])).stdout, /\[--wake\|--no-wake\]/);
+  assert.equal(calls.length, 6, 'invalid flag combinations never send');
+  assert.match((await run(['send', '--help'])).stdout, /\[--wake\|--wake-human\|--no-wake\]/);
 });
 
 test('CLI listen --once and --timeout-ms exit when peers ignore close frames', {timeout:8000},async t=>{

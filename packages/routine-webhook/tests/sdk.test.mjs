@@ -86,34 +86,50 @@ test('Bearer OIDC mode is disk-free, defaults return none and accepts HTTPS call
   await assert.rejects(c.send({topicKey:'order:1042',message:'Check',return:{type:'wss'}}));assert.throws(()=>c.listen({onReply:()=>{}}));
 });
 
-test('send serializes explicit wake values, defaults silent return to none, and rejects conflicts', async t => {
+test('send serializes all wake modes with return defaults for each auth mode', async t => {
   const calls = [];
   const { serverUrl } = await fixture(t, (req, res, raw) => {
     calls.push({ body: JSON.parse(raw), raw, headers: req.headers });
     json(res, accepted);
   });
+  const input = { topicKey: 'order:1042', message: 'Inventory update' };
+  for (const [auth, defaultReturn] of [[{ webhookSecret: secret }, 'wss'], [{ getBearerToken: () => 'oidc-token' }, 'none']]) {
+    const client = new RoutineWebhookClient({ serverUrl, routineId: 'routine1', ...auth });
+    for (const [mode, type] of [[{}, defaultReturn], [{ wake: true }, defaultReturn], [{ wake: 'human' }, 'none'], [{ wake: false }, 'none']]) {
+      assert.deepEqual(await client.send({ ...input, ...mode }), accepted);
+      const { body, raw, headers } = calls.at(-1);
+      assert.deepEqual(body, {
+        protocol: 'nia-routine-source-v1', message: input.message, ...mode,
+        source: { type: 'external-agent', topicKey: input.topicKey, return: { type } }, payload: {},
+      });
+      if (auth.webhookSecret) {
+        assert.equal(headers['x-hub-signature-256'], `sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`);
+      } else {
+        assert.equal(headers.authorization, 'Bearer oidc-token');
+      }
+      if (mode.wake === 'human' || mode.wake === false) {
+        await client.send({ ...input, ...mode, return: { type: 'none' } });
+        assert.deepEqual(calls.at(-1).body, body);
+      }
+    }
+  }
+  assert.equal(calls.length, 12);
+});
+
+test('send rejects invalid wake values and non-none returns without sending a request', async t => {
+  let calls = 0;
+  const { serverUrl } = await fixture(t, (req, res) => { calls++; json(res, accepted); });
   const client = new RoutineWebhookClient({ serverUrl, routineId: 'routine1', webhookSecret: secret });
   const input = { topicKey: 'order:1042', message: 'Inventory update' };
-  assert.deepEqual(await client.send({ ...input, wake: false }), accepted);
-  assert.deepEqual(calls[0].body, {
-    protocol: 'nia-routine-source-v1', message: input.message, wake: false,
-    source: { type: 'external-agent', topicKey: input.topicKey, return: { type: 'none' } }, payload: {},
-  });
-  assert.equal(calls[0].headers['x-hub-signature-256'], `sha256=${createHmac('sha256', secret).update(calls[0].raw).digest('hex')}`);
-  await client.send({ ...input, wake: false, return: { type: 'none' } });
-  assert.deepEqual(calls[1].body, calls[0].body);
-  await client.send({ ...input, wake: true });
-  assert.equal(calls[2].body.wake, true);
-  assert.deepEqual(calls[2].body.source.return, { type: 'wss' });
-  const bearer = new RoutineWebhookClient({ serverUrl, routineId: 'routine1', getBearerToken: () => 'oidc-token' });
-  await bearer.send({ ...input, wake: false });
-  assert.deepEqual(calls[3].body, calls[0].body);
-  assert.equal(calls[3].headers.authorization, 'Bearer oidc-token');
-  for (const wake of ['false', null, 0]) await assert.rejects(client.send({ ...input, wake }), /wake must be a boolean/);
-  for (const delivery of [{ type: 'wss' }, { type: 'callback', url: 'https://example.com/routine' }]) {
-    await assert.rejects(client.send({ ...input, wake: false, return: delivery }), /wake: false requires return type none/);
+  for (const wake of ['false', 'Human', '', null, 0, 1, {}, []]) {
+    await assert.rejects(client.send({ ...input, wake }), /wake must be true, false, or "human"/);
   }
-  assert.equal(calls.length, 4, 'invalid requests never reach the server');
+  for (const [wake, error] of [[false, /wake: false requires return type none/], ['human', /wake: "human" requires return type none/]]) {
+    for (const delivery of [{ type: 'wss' }, { type: 'callback', url: 'https://example.com/routine' }]) {
+      await assert.rejects(client.send({ ...input, wake, return: delivery }), error);
+    }
+  }
+  assert.equal(calls, 0, 'invalid requests never reach the server');
 });
 
 test('URL boundaries reject credentials, query, fragment, paths and HTTP outside loopback; redirects do not forward secrets',async t=>{

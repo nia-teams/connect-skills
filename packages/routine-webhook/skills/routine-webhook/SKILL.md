@@ -23,8 +23,13 @@ description: Invoke a Nia Teams cloud Agent from local scripts, services, or AI 
 2. Send a new topic or follow-up:
    `npx @nia-teams/routine-webhook send --topic-key <key> [--title '<Title>'] --message '<Task>'`
    (Also supports stdin, `--payload '<json>' --context-keys k1,k2`, or disk-free env `NIA_ROUTINE_ID` + `NIA_ROUTINE_WEBHOOK_SECRET`.)
-   For one-way dispatch, add `--return none` to `send` (SDK: `return: { type: 'none' }`). No `listen` or callback is needed; the cloud Agent works in GroupChat without sending external `routine.reply` events.
-   Use `send --no-wake` (SDK: `wake: false`) on an existing topic to add context without waking the Agent or sending push notifications. A later waking send on that topic sees those messages. The first send on a new topic creates the chat and wakes the Agent even with `--no-wake`. With `--no-wake`, only return `none` is allowed and is the default.
+   Choose at most one flag for new and existing topics:
+
+   - `--wake` (SDK: `wake: true`, default): wake the Agent with earlier messages in context.
+   - `--wake-human` (SDK: `wake: "human"`): notify human members without waking the Agent.
+   - `--no-wake` (SDK: `wake: false`): post silently without waking the Agent or notifying human members.
+
+   To wake the Agent without an external reply, add `--return none` (SDK: `return: { type: 'none' }`). `--wake-human` and `--no-wake` accept only return `none`, which is their default.
 3. Receive WebSocket replies from sends that request WSS:
    `npx @nia-teams/routine-webhook listen --topic-key <key> --once`
    `--topic-key` filters stdout while advancing the Routine cursor. Use one consumer per cursor store. Plain `listen` runs until stopped; `--timeout-ms` sets a deadline and `--once` defaults to 10 minutes.

@@ -12,10 +12,12 @@ export type ReturnDelivery = { type: 'wss' } | { type: 'none' } | { type: 'callb
 export interface SendOptions {
   topicKey: string; message: string; title?: string; payload?: Record<string, unknown>;
   /**
-   * Defaults to true. Set false to append to an existing topic without waking the Agent or sending push notifications.
-   * The first send on a new topic still wakes the Agent. With false, return defaults to none and only none is accepted.
+   * `true` (default) wakes the Agent on new and existing topics.
+   * `'human'` notifies human members without waking the Agent.
+   * `false` posts without waking the Agent or notifying human members. New topics start archived with zero unread.
+   * With `'human'` or `false`, the only return mode is `'none'` (the default).
    */
-  wake?: boolean;
+  wake?: boolean | 'human';
   contextKeys?: string[]; return?: ReturnDelivery; idempotencyKey?: string;
   /** Override the static declarations for this invocation; [] attaches none. */
   mcpServers?: readonly LocalMcpServerDeclaration[];

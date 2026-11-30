@@ -8,6 +8,11 @@ await client.send({
   message: 'Order #1042 is ready for inventory review.',
   wake: false,
 });
+await client.send({
+  topicKey,
+  message: 'The supplier confirmed 12 units are in stock.',
+  wake: 'human',
+});
 const result = await client.send({
   topicKey,
   message: 'Check inventory and reserve 3 units of SKU ACME-42.',

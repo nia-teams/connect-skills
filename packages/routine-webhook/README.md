@@ -38,13 +38,13 @@ npx @nia-teams/routine-webhook listen --topic-key order:1042 --once
 
 One-way dispatch: add `--return none` to `send`, or pass `return: { type: 'none' }` to SDK `client.send(...)`. No `listen` or callback is needed; the cloud Agent works in GroupChat without sending external `routine.reply` events.
 
-For an **existing** topic chat, `send --no-wake` (SDK: `wake: false`) appends a message without waking the Agent or sending push notifications to people. The first send on a new topic creates the chat and wakes the Agent even with `--no-wake`.
+Choose at most one of the following flags. The same modes apply to new and existing topics:
 
-```sh
-npx @nia-teams/routine-webhook send --no-wake --topic-key order:1042 --message 'The supplier confirmed 12 units are in stock.'
-```
+- `--wake` (SDK: `wake: true`, default): wakes the Agent with earlier messages on the topic in context.
+- `--wake-human` (SDK: `wake: "human"`): notifies human members without waking the Agent. It updates unread counts and chat list ordering, unarchives unmuted chats, and sends push notifications.
+- `--no-wake` (SDK: `wake: false`): posts silently without waking the Agent or notifying human members. Existing chats keep their unread counts and list position and send no push notifications. New chats start archived with zero unread and surface on a later `--wake-human` or `--wake` send.
 
-A later send on the same `topicKey`, with `--wake` or neither wake flag, wakes the Agent with those messages in context. `--no-wake` defaults to `--return none` and rejects WSS and HTTPS callback returns, even for new topics. `send` waits only for HTTP acceptance.
+`--wake-human` and `--no-wake` default to `--return none` and reject WebSocket and HTTPS callback returns. `send` waits only for HTTP acceptance.
 
 ![Routine topic with external task, Alice, ops-agent activity, and reply delivery receipt](./docs/assets/routine-topic-chat.png)
 
@@ -60,7 +60,7 @@ For disk-free CI or containers, set `NIA_ROUTINE_ID` and `NIA_ROUTINE_WEBHOOK_SE
 
 ## Programmatic SDK
 
-Post context to the existing `order:1042` topic from the CLI example, then wake the Agent ([`examples/send.ts`](./examples/send.ts), `npx tsx examples/send.ts`):
+Post context silently, notify human members, then wake the Agent on the same topic ([`examples/send.ts`](./examples/send.ts), `npx tsx examples/send.ts`):
 
 ```ts
 import { RoutineWebhookClient } from '@nia-teams/routine-webhook';
@@ -72,6 +72,11 @@ await client.send({
   title: 'Order #1042 · Inventory Sync',
   message: 'Order #1042 is ready for inventory review.',
   wake: false,
+});
+await client.send({
+  topicKey,
+  message: 'The supplier confirmed 12 units are in stock.',
+  wake: 'human',
 });
 const result = await client.send({
   topicKey,

@@ -43,10 +43,11 @@ export class RoutineWebhookClient {
     const key = input.idempotencyKey ?? randomUUID();
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(key)) throw new Error('Invalid Idempotency-Key');
     const { wake } = input;
-    if (wake !== undefined && typeof wake !== 'boolean') throw new Error('wake must be a boolean');
-    const delivery = input.return ?? { type: wake !== false && this.secret ? 'wss' : 'none' };
+    if (wake !== undefined && typeof wake !== 'boolean' && wake !== 'human') throw new Error('wake must be true, false, or "human"');
+    const skipsAgent = wake === false || wake === 'human';
+    const delivery = input.return ?? { type: !skipsAgent && this.secret ? 'wss' : 'none' };
     if (!['wss', 'none', 'callback'].includes(delivery.type)) throw new Error('Invalid return type');
-    if (wake === false && delivery.type !== 'none') throw new Error('wake: false requires return type none');
+    if (skipsAgent && delivery.type !== 'none') throw new Error(`wake: ${JSON.stringify(wake)} requires return type none`);
     if (delivery.type === 'wss' && !this.secret) throw new Error('WSS requires a Routine secret');
     if (delivery.type === 'callback') {
       if (validateUrl(delivery.url).protocol !== 'https:') throw new Error('Callback URL must use HTTPS');
