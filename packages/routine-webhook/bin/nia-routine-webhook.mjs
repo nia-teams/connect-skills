@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { serverOrigin } from '../dist/http.js';
+import { HttpError, NetworkError, serverOrigin } from '../dist/http.js';
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
 import { RoutineWebhookClient, CredentialStore, initializeRoutine, withProvisioning, routineProfile } from '../dist/index.js';
 
 const help = `nia-routine-webhook <init|send|listen|profiles|rotate-secret|delete>
@@ -12,6 +14,11 @@ const help = `nia-routine-webhook <init|send|listen|profiles|rotate-secret|delet
        --wake-human notifies human members without waking the Agent.
        --no-wake posts silently, creating new topics archived with zero unread.
        With --wake-human or --no-wake, the only return mode is none (the default).
+  send --ndjson < events.ndjson
+       Read one SDK SendOptions object per line; write one JSON receipt per nonblank line.
+       Use shared and local MCP flags only; put event fields in the JSON objects.
+       Per-line MCP declarations require the listener's --client-id when nonempty.
+       Continue after line errors; exit 1 if any line failed.
   listen [--topic-key KEY] [--once] [--timeout-ms MS]
   listen runs until stopped unless --timeout-ms is set or --once is used (default 600000 ms).
   Local MCP (send/listen): --client-id ID [--mcp NAME=COMMAND] [--mcp-url NAME=URL] [--mcp-config PATH]
@@ -22,8 +29,70 @@ const help = `nia-routine-webhook <init|send|listen|profiles|rotate-secret|delet
 `;
 const strings = ['name','task','profile','config-dir','server','label','timeout-ms','topic-key','message','title','payload','context-keys','return','idempotency-key','client-id','mcp-config'];
 const wakeModes = { wake: true, 'wake-human': 'human', 'no-wake': false };
+const eventFlags = ['topic-key', 'message', 'title', 'payload', 'context-keys', 'idempotency-key', ...Object.keys(wakeModes), 'return'];
+const eventFields = new Set(['topicKey', 'message', 'title', 'payload', 'contextKeys', 'wake', 'return', 'idempotencyKey', 'mcpServers']);
 async function output(value) {
   await new Promise((resolve, reject) => process.stdout.write(JSON.stringify(value) + '\n', error => error ? reject(error) : resolve()));
+}
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function validateEvent(event, hasClientId) {
+  if (Object.keys(event).some(key => !eventFields.has(key))) throw new Error('Unknown SendOptions field');
+  for (const key of ['title', 'idempotencyKey']) {
+    if (event[key] !== undefined && typeof event[key] !== 'string') throw new Error(`${key} must be a string`);
+  }
+  if (event.payload !== undefined && !isObject(event.payload)) throw new Error('payload must be an object');
+  if (event.contextKeys !== undefined && (!Array.isArray(event.contextKeys) || event.contextKeys.some(key => typeof key !== 'string'))) {
+    throw new Error('contextKeys must be an array of strings');
+  }
+  const delivery = event.return;
+  if (delivery !== undefined) {
+    if (!isObject(delivery) || !['none', 'wss', 'callback'].includes(delivery.type)) throw new Error('Invalid return type');
+    if (delivery.type === 'callback' && typeof delivery.url !== 'string') throw new Error('Callback URL must be a string');
+    if (Object.keys(delivery).some(key => key !== 'type' && !(key === 'url' && delivery.type === 'callback'))) {
+      throw new Error('Unknown return field');
+    }
+  }
+  if (Array.isArray(event.mcpServers) && event.mcpServers.length && !hasClientId) {
+    throw new Error("send with local MCP requires the listener's --client-id");
+  }
+}
+async function sendReceipt(client, line, hasClientId) {
+  let event;
+  try { event = JSON.parse(line); }
+  catch { return { ok: false, error: 'Invalid JSON', retryable: false }; }
+  if (!isObject(event)) return { ok: false, error: 'Expected a JSON object', retryable: false };
+  const { topicKey, idempotencyKey = randomUUID() } = event;
+  const correlation = {
+    ...(typeof topicKey === 'string' ? { topicKey } : {}),
+    ...(typeof idempotencyKey === 'string' ? { idempotencyKey } : {}),
+  };
+  try {
+    validateEvent(event, hasClientId);
+    const { accepted, teamId, groupChatId, messageId } = await client.send({ ...event, idempotencyKey });
+    return { ok: true, accepted, teamId, groupChatId, messageId, ...correlation };
+  } catch (error) {
+    const http = error instanceof HttpError;
+    const retryable = error instanceof NetworkError || (http && (error.status === 429 || error.status >= 500));
+    return { ok: false, error: error.message, retryable, ...(http ? { status: error.status } : {}), ...correlation };
+  }
+}
+async function sendNdjson(client, hasClientId) {
+  const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  let stopped = false;
+  const stop = () => { stopped = true; reader.close(); };
+  process.on('SIGINT', stop); process.on('SIGTERM', stop);
+  try {
+    for await (const line of reader) {
+      if (stopped) break; // readline may already have buffered lines.
+      if (!line.trim()) continue;
+      const receipt = await sendReceipt(client, line, hasClientId);
+      if (!receipt.ok) process.exitCode = 1;
+      await output(receipt);
+    }
+  } finally {
+    reader.close();
+    process.off('SIGINT', stop); process.off('SIGTERM', stop);
+  }
 }
 async function localMcpOptions(values, command) {
   const servers = Object.create(null);
@@ -61,11 +130,17 @@ async function main() {
   const { values: v, positionals } = parseArgs({ allowPositionals: true, options: {
     mcp: { type: 'string', multiple: true }, 'mcp-url': { type: 'string', multiple: true },
     ...Object.fromEntries(strings.map(name => [name, { type: 'string' }])),
-    ...Object.fromEntries(['auto-approve-reply','require-reply-approval','connect-mac','no-connect-mac',...Object.keys(wakeModes),'once','help'].map(name => [name, { type: 'boolean' }]))
+    ...Object.fromEntries(['auto-approve-reply','require-reply-approval','connect-mac','no-connect-mac',...Object.keys(wakeModes),'once','ndjson','help'].map(name => [name, { type: 'boolean' }]))
   } });
   const [command] = positionals;
+  if (v.ndjson && command !== 'send') throw new Error('--ndjson is only accepted by send');
   if (v.help || !command) { process.stdout.write(help); return; }
   if (positionals.length > 1) throw new Error('Unexpected positional arguments');
+  if (v.ndjson) {
+    const conflict = eventFlags.find(flag => v[flag] !== undefined);
+    if (conflict) throw new Error(`--ndjson cannot be combined with --${conflict}`);
+    if (process.stdin.isTTY) throw new Error('Pipe NDJSON lines to stdin');
+  }
   const timeoutMs = Number(v['timeout-ms'] ?? 600000);
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647) throw new Error('Invalid timeout-ms');
   if (!['init','send','listen','profiles','rotate-secret','delete'].includes(command)) throw new Error('Unknown command; use --help');
@@ -115,6 +190,7 @@ async function main() {
   const mcp = await localMcpOptions(v, command);
   const client = new RoutineWebhookClient({ ...(p ?? { serverUrl: v.server }), ...mcp });
   if (command === 'send') {
+    if (v.ndjson) return sendNdjson(client, v['client-id'] !== undefined);
     if (!v['topic-key']) throw new Error('send requires --topic-key');
     let message = v.message;
     if (message === undefined) {

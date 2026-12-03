@@ -69,7 +69,7 @@ export class RoutineWebhookClient {
       headers.Authorization = `Bearer ${token}`;
     }
     const result = await requestJson<AcceptedReply>(this.webhookUrl, { method: 'POST', headers, body }, this.options.retries ?? 2);
-    if (result.accepted !== true || ['teamId', 'groupChatId', 'messageId'].some(k => typeof result[k as keyof AcceptedReply] !== 'string')) throw new Error('Invalid invocation response');
+    if (result?.accepted !== true || ['teamId', 'groupChatId', 'messageId'].some(k => typeof result[k as keyof AcceptedReply] !== 'string')) throw new Error('Invalid invocation response');
     return result;
   }
   listen(options: Omit<ReplyStreamOptions, 'serverUrl' | 'routineId' | 'webhookSecret' | 'clientId' | 'mcpServers' | 'resolveMcp'>): RoutineReplyStream {

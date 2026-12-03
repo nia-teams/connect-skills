@@ -58,6 +58,24 @@ npx @nia-teams/routine-webhook delete          # Delete remote Routine and local
 
 For disk-free CI or containers, set `NIA_ROUTINE_ID` and `NIA_ROUTINE_WEBHOOK_SECRET` (plus optional `NIA_TEAMS_URL`) to run `send` and `listen`.
 
+### Batch or streaming sends
+
+```sh
+printf '%s\n' '{"topicKey":"order:1042","message":"Inventory updated","wake":false}' |
+  npx @nia-teams/routine-webhook send --ndjson
+```
+
+Pipe one SDK `SendOptions` JSON object per line (or use `< events.ndjson`). Each needs `topicKey` and `message`; optional fields are `title`, `payload`, `contextKeys`, `wake`, `return`, `idempotencyKey`, and `mcpServers`. Use connection and local MCP flags as usual; put per-event options in the JSON, not CLI flags. Per-line `mcpServers` overrides CLI declarations (`[]` attaches none); nonempty declarations require the listener's `--client-id` but need no local target config on `send`.
+
+Blank lines are skipped. Each other line is sent in order and gets a stdout receipt without waiting for EOF:
+
+- Success: `{ "ok": true, "accepted": true, "teamId": "...", "groupChatId": "...", "messageId": "...", "topicKey": "...", "idempotencyKey": "..." }`.
+- Error: `{ "ok": false, "error": "...", "retryable": false }`, plus `status` for HTTP errors and `topicKey` when parsed as a string. Invalid JSON and validation failures also emit `ok: false` with `retryable: false`. Only network failures, HTTP 429, and HTTP 5xx are retryable. Error messages omit response bodies.
+
+Both receipt types include the string `idempotencyKey` when available. If a JSON object omits it, the CLI generates a UUID and returns it in the receipt. If you may retry, supply a stable key such as the source message ID so you can reuse it even if the receipt is lost.
+
+A failed line does not stop later lines. The exit code is 1 if any processed line failed, otherwise 0. `SIGINT` and `SIGTERM` finish the in-flight send and its receipt, then stop. No local queue is written.
+
 ## Programmatic SDK
 
 Post context silently, notify human members, then wake the Agent on the same topic ([`examples/send.ts`](./examples/send.ts), `npx tsx examples/send.ts`):

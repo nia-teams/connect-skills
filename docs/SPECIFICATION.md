@@ -452,6 +452,25 @@ HTTP `200`:
 Non-2xx responses are errors; the SDK reports status without embedding response bodies.
 The protocol does not promise exactly-once task side effects.
 
+### CLI NDJSON mode
+
+`send --ndjson` reads SDK `SendOptions` objects on stdin instead of accepting per-event flags.
+Each nonblank line is validated and sent serially using the same invocation protocol. A
+per-line `mcpServers` array replaces static CLI declarations; an empty array attaches none,
+and a nonempty array requires `--client-id` matching the listener.
+
+The CLI writes a receipt as soon as each line settles: `ok: true` with the acceptance fields,
+or `ok: false` with `error`, `retryable`, and `status` for HTTP errors. Either form includes
+`topicKey` when the parsed input provides it as a string and `idempotencyKey` when it is a
+string. When an input object omits `idempotencyKey`, the CLI generates a UUID and returns
+it in the receipt for reuse. Callers that may retry should supply a deterministic key such
+as the source message ID, so it can be reused even if the receipt is lost.
+
+Only network failures, HTTP 429, and HTTP 5xx are marked retryable. HTTP 429 is reported to
+the caller without an SDK retry. Errors do not stop later lines; any failed line makes the
+exit code 1. The CLI does not persist pending input; on SIGINT or SIGTERM it finishes the
+in-flight send and receipt without starting another line.
+
 ## WebSocket return stream
 
 Connect to `wss://<origin-host>/ws` (loopback development: `ws://`).

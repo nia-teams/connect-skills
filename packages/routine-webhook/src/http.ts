@@ -15,6 +15,9 @@ export function serverOrigin(input = process.env.NIA_TEAMS_URL || 'https://nia-t
 export class HttpError extends Error {
   constructor(public readonly status: number) { super(`HTTP request failed (${status})`); }
 }
+export class NetworkError extends Error {
+  constructor() { super('Network request failed'); }
+}
 /** Never follow redirects or include server response bodies (which may contain secrets) in errors. */
 export async function requestJson<T>(url: string, init: RequestInit = {}, retries = 0): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -22,18 +25,20 @@ export async function requestJson<T>(url: string, init: RequestInit = {}, retrie
     try {
       response = await fetch(url, { ...init, redirect: 'manual', signal: init.signal ?? AbortSignal.timeout(30_000) });
     } catch {
-      if (attempt >= retries || init.signal?.aborted) throw new Error('Network request failed');
+      if (attempt >= retries || init.signal?.aborted) throw new NetworkError();
       await delay(100 * 2 ** attempt); continue;
     }
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel(); throw new Error('Redirects are not allowed');
+      await response.body?.cancel().catch(() => {}); throw new Error('Redirects are not allowed');
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => {});
       if (response.status >= 500 && attempt < retries) { await delay(100 * 2 ** attempt); continue; }
       throw new HttpError(response.status);
     }
-    return await response.json() as T;
+    const body = await response.text().catch(() => { throw new NetworkError(); });
+    try { return JSON.parse(body) as T; }
+    catch { throw new Error('Invalid JSON response'); }
   }
 }
 export function jsonRequest(body: unknown, token?: string): RequestInit {

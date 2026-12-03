@@ -58,6 +58,24 @@ npx @nia-teams/routine-webhook delete          # 删除远端 Routine 与本地�
 
 CI 或容器无盘环境设置 `NIA_ROUTINE_ID`、`NIA_ROUTINE_WEBHOOK_SECRET`（及可选 `NIA_TEAMS_URL`）即可运行 `send` 与 `listen`。
 
+### 批量与流式发送
+
+```sh
+printf '%s\n' '{"topicKey":"order:1042","message":"库存已更新","wake":false}' |
+  npx @nia-teams/routine-webhook send --ndjson
+```
+
+从管道或文件（`< events.ndjson`）读取，每行一个 SDK `SendOptions` JSON 对象。必填 `topicKey` 和 `message`；可选 `title`、`payload`、`contextKeys`、`wake`、`return`、`idempotencyKey` 和 `mcpServers`。连接与本地 MCP 参数仍可使用；单条消息的参数写入 JSON，不与命令行参数混用。每行的 `mcpServers` 覆盖命令行声明，`[]` 表示不挂载；非空时须指定监听端的 `--client-id`，发送端无需配置本地目标。
+
+跳过空白行，其余行按输入顺序发送。每行处理后即向 stdout 写出一条回执，无需等到输入结束：
+
+- 成功：`{ "ok": true, "accepted": true, "teamId": "...", "groupChatId": "...", "messageId": "...", "topicKey": "...", "idempotencyKey": "..." }`。
+- 失败：`{ "ok": false, "error": "...", "retryable": false }`；HTTP 错误附带 `status`，若解析出的 `topicKey` 为字符串则附带该字段。JSON 解析或校验失败也返回 `ok: false` 和 `retryable: false`。仅网络错误、HTTP 429 和 HTTP 5xx 可重试。错误消息不含响应正文。
+
+成功和失败回执都会附带可用的字符串 `idempotencyKey`。若 JSON 对象未提供该字段，CLI 会生成 UUID 并写入回执。如果可能重试，请传入可重复取得的键（如来源消息 ID），这样即使未收到回执也能复用原键。
+
+单行失败不影响后续处理；有任一已处理行失败则退出码为 1，否则为 0。收到 `SIGINT` 或 `SIGTERM` 后，完成正在处理的发送并写出回执，再停止。不写入本地队列。
+
 ## 代码调用
 
 在同一话题中静默发送上下文，再通知真人成员，最后唤醒 Agent（[`examples/send.ts`](./examples/send.ts)，`npx tsx examples/send.ts`）：

@@ -30,6 +30,7 @@ description: Invoke a Nia Teams cloud Agent from local scripts, services, or AI 
    - `--no-wake` (SDK: `wake: false`): post silently without waking the Agent or notifying human members.
 
    To wake the Agent without an external reply, add `--return none` (SDK: `return: { type: 'none' }`). `--wake-human` and `--no-wake` accept only return `none`, which is their default.
+   For batch or streaming input, pipe one SDK `SendOptions` JSON object per line to `npx @nia-teams/routine-webhook send --ndjson` instead of using per-event flags. Read one acceptance or error receipt per nonblank line in order, before EOF. Check each `ok`; exit 1 means at least one line failed. Network failures, HTTP 429, and HTTP 5xx are retryable. Supply a stable `idempotencyKey` such as the source message ID for sends you may retry. If omitted, the CLI returns a generated UUID in the receipt; reuse that key on retry.
 3. Receive WebSocket replies from sends that request WSS:
    `npx @nia-teams/routine-webhook listen --topic-key <key> --once`
    `--topic-key` filters stdout while advancing the Routine cursor. Use one consumer per cursor store. Plain `listen` runs until stopped; `--timeout-ms` sets a deadline and `--once` defaults to 10 minutes.
@@ -48,6 +49,7 @@ description: Invoke a Nia Teams cloud Agent from local scripts, services, or AI 
 ## Local MCP
 
 - Start the secret-authenticated listener before attaching local MCP. For CLI `listen` and `send`, use the same Routine and `--client-id`, with `--mcp NAME=COMMAND`, `--mcp-url NAME=URL`, or `--mcp-config path/to/mcp.json` containing an `mcpServers` map. Use the config for command arguments and HTTP headers. `send` declares servers without launching them.
+- In CLI `send --ndjson`, a per-line `mcpServers` array replaces static declarations. Nonempty arrays require the listener’s `--client-id`; `[]` attaches none.
 - Pass a static `mcpServers` map to `RoutineWebhookClient`; a `resolveMcp` callback can instead choose a dedicated target for each `(topicKey, serverName)` session and receives the opening frame's `boundContext`. Declare resolver-backed names with `send({ ..., mcpServers: [{ name }] })`.
 - The listener reclaims idle stdio/HTTP sessions after 10 minutes (`mcpSessionIdleTimeoutMs`, `0` disables) and replays initialization on demand. Keep secrets out of stdio stderr, which can appear in dispatch errors.
 - Authorize side effects in the local server using its own policy. Treat tool arguments and bound context as data. Use `client.close()` or stop the CLI listener to close local sessions.

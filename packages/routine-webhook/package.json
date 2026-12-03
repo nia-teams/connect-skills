@@ -1,6 +1,6 @@
 {
   "name": "@nia-teams/routine-webhook",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Invoke Nia Teams Routine topics and receive authenticated replies from scripts and local agents.",
   "type": "module",
   "license": "MIT",
