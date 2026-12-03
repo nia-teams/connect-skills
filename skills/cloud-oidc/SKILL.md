@@ -28,7 +28,7 @@ curl -fsS -X POST https://nia-teams.com/api/agent-connect/start \
   -H 'Content-Type: application/json' -d '{"clientLabel":"Claude Code"}'
 ```
 Present `verificationUrl` (`https://nia-teams.com/connect/:code`) to the human.
-The browser selects the target native Agent; its owner/admin clicks **确认授权**.
+The browser selects the target Agent; its owner/admin clicks **确认授权**.
 Retain `connectId` and `pollSecret` privately; poll serially every two seconds:
 ```bash
 curl -fsS --get https://nia-teams.com/api/agent-connect/status \

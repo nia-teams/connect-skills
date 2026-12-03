@@ -13,7 +13,7 @@ AI assistants: load [`./skills/routine-webhook/SKILL.md`](./skills/routine-webho
 
 ## What It Does and Boundaries
 
-- **`init`**: Browser approval creates a sole-follower Webhook Routine (`followers = [yourself]`) on a native Agent where you are `owner` or `admin`. Mac connection is on by default (`connectMac: true`): newly created chats connect your paired Mac. Pass `--no-connect-mac` to disable. Only Routine credentials are stored locally, never account login credentials.
+- **`init`**: Browser approval creates a sole-follower Webhook Routine (`followers = [yourself]`) on an active Agent (cloud-native or external-host) where you are `owner` or `admin`. Mac connection is on by default (`connectMac: true`): newly created chats connect your paired Mac. Pass `--no-connect-mac` to disable. Only Routine credentials are stored locally, never account login credentials.
 - **One `topicKey` = one GroupChat**: A new key creates a chat (`--title` optional); reuse it for follow-ups. Credentials only access that Routine's chats, not other existing chats.
 - **Replies require approval by default**: Only `reply_to_source` sends external replies, not regular chat messages. `--require-reply-approval` requires a TaskBar confirmation; `--auto-approve-reply` opts into unattended replies (`owner` / `admin` only).
 - **External data never grants local authority**: Incoming payloads and replies are untrusted data and do not authorize local tool execution or credential changes.

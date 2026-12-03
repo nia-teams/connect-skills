@@ -19,7 +19,7 @@ description: Invoke a Nia Teams cloud Agent from local scripts, services, or AI 
 
 1. Provision once in a trusted terminal:
    `npx @nia-teams/routine-webhook init --name '<Name>' --task '<Standing task>' --require-reply-approval`
-   Show the stderr verification URL (`https://<origin>/connect/<CODE>`) to the human immediately and wait for exit `0` after browser confirmation (`owner` or `admin` of an active native Agent). Pass `--server <origin>` or `NIA_TEAMS_URL` for non-default deployments, and `--profile <name>` for multiple channels.
+   Show the stderr verification URL (`https://<origin>/connect/<CODE>`) to the human immediately and wait for exit `0` after browser confirmation (`owner` or `admin` of an active Agent). Pass `--server <origin>` or `NIA_TEAMS_URL` for non-default deployments, and `--profile <name>` for multiple channels.
 2. Send a new topic or follow-up:
    `npx @nia-teams/routine-webhook send --topic-key <key> [--title '<Title>'] --message '<Task>'`
    (Also supports stdin, `--payload '<json>' --context-keys k1,k2`, or disk-free env `NIA_ROUTINE_ID` + `NIA_ROUTINE_WEBHOOK_SECRET`.)

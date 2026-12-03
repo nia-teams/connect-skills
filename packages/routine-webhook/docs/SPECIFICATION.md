@@ -112,10 +112,11 @@ Success response:
 ```
 
 `verificationUrl` has origin `https://nia-teams.com`; `pollSecret` authenticates status retrieval.
-The human opens the page, authenticates in the browser, selects an active native Agent, and clicks
-**Confirm authorization**. Only that Agent's human `owner` or `admin` can approve; external-host, inactive or
-unsupported default Agents cannot be connected. Ordinary `member` status or workload group
-membership is insufficient. Browser consent uses signed-in human authentication.
+The human opens the page, authenticates in the browser, selects an active Agent (cloud-native or
+external-host), and clicks **Confirm authorization**. Only that Agent's human `owner` or `admin`
+can approve; archived Agents or Agents without a canonical slug cannot be connected. Ordinary
+`member` status or workload group membership is insufficient. Browser consent uses signed-in human
+authentication.
 
 ### GET /api/agent-connect/status
 
@@ -167,7 +168,7 @@ Item: `/api/teams/:teamId/authorization-roles/:name`.
 All methods require `Authorization: Bearer <workloadToken>` from the approved handshake, valid for
 `nia-teams-workload`, carrying `elevation_kind: "agent-connect"`, `human_confirmed: true`,
 the selected `team_id`, and a valid
-`confirmed_by`. The approver must still be an owner/admin of the active native Agent. An ordinary
+`confirmed_by`. The approver must still be an owner/admin of the active Agent. An ordinary
 Agent token, an unrelated team's token, or an external cloud role token does not authorize setup.
 An in-sandbox `NIA_ELEVATED_WORKLOAD_TOKEN` carries
 `elevation_kind: "human-confirmed-workload"`, not `"agent-connect"`, so it cannot call this role
